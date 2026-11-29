@@ -150,7 +150,7 @@
     if (!liste.length) return '<div class="leer">Nichts gefunden. Versuch es mit einem anderen Wort.</div>';
     return liste.map(function (x) {
       var drin = im[x.uri];
-      return '<div class="zeile">' + (x.cover ? '<img loading="lazy" src="' + esc(x.cover) + '" alt="">' : '<div class="platz"></div>') +
+      return '<div class="zeile" data-inhalt="' + esc(x.uri) + '">' + (x.cover ? '<img loading="lazy" src="' + esc(x.cover) + '" alt="">' : '<div class="platz"></div>') +
         '<div style="min-width:0"><div class="n">' + esc(x.name) + '</div><div class="p">' + (art === "pl" ? "Playlist · " : "Hörspiel · ") + esc(x.sub || (x.kapitel ? x.kapitel + " Kapitel" : "")) + "</div></div>" +
         '<button class="dazu' + (drin ? " ok" : "") + '" data-dazu="' + esc(x.uri) + '" aria-label="Ins Regal">' + (drin ? "✓" : "+") + "</button></div>";
     }).join("");
@@ -171,13 +171,37 @@
     if (j.fehler) { $("ergebnisse").innerHTML = '<div class="leer">' + esc(fehlerText(j.fehler)) + "</div>"; return; }
     $("ergebnisse").innerHTML = '<div style="font-size:13px;color:var(--lila);margin-bottom:6px">Mit + wird die ganze Playlist übernommen – jede Geschichte darin kommt einzeln ins Regal, in der gleichen Reihenfolge.</div>' + zeilen(j.playlists || [], "pl");
   }
+  // ---------- Reinschauen ----------
+  var inhaltUri = null;
+  function reinhoeren(url) { if (!url) return; try { if (window.MRApp) return MRApp.oeffnen(url); } catch (e) { } window.open(url, "_blank"); }
+  async function inhalt(uri) {
+    inhaltUri = uri; $("inhalt").classList.add("an"); $("inhalt").scrollTop = 0;
+    $("iinnen").innerHTML = '<div style="color:var(--lila);margin-top:70px">Lädt …</div>';
+    var j = await api("inhalt", null, "&uri=" + encodeURIComponent(uri));
+    if (inhaltUri !== uri) return;
+    if (j.fehler) { $("iinnen").innerHTML = '<div class="leer" style="margin-top:70px">' + esc(fehlerText(j.fehler)) + "</div>"; return; }
+    var pl = j.typ === "playlist", alle = j.teile.every(function (t) { return t.drin; }) || j.drin;
+    $("iinnen").innerHTML = '<div class="ikopf">' + (j.cover ? '<img src="' + esc(j.cover) + '" alt="">' : "") + '<div style="min-width:0"><div class="t">' + esc(j.name) + '</div><div class="u">' + esc(j.sub) + " · " + j.teile.length + (pl ? " Geschichten" : " Teile") + "</div></div></div>" +
+      '<div class="iknoepfe"><button class="ialle' + (alle ? " ok" : "") + '" data-dazu="' + esc(uri) + '">' + (alle ? "✓ Im Regal" : pl ? "＋ Alle ins Regal" : "＋ Ganz ins Regal") + '</button><button class="ihoer" data-hoer="' + esc(j.link) + '">🎧 Reinhören</button></div>' +
+      '<div style="font-size:12px;color:var(--lila);margin-bottom:4px">' + (pl ? "Mit + kommt nur diese eine Geschichte ins Regal." : "Mit + kommt nur dieser Teil als eigene Geschichte ins Regal.") + "</div>" +
+      j.teile.map(function (t, i) {
+        return '<div class="iteil">' + (t.cover && pl ? '<img loading="lazy" src="' + esc(t.cover) + '" alt="">' : '<div class="nr">' + (i + 1) + "</div>") +
+          '<div style="min-width:0"><div class="n">' + esc(t.name) + '</div><div class="p">' + dauer(t.ms) + (pl && t.kapitel > 1 ? " · " + t.kapitel + " Kapitel" : "") + "</div></div>" +
+          '<button class="hoer" data-hoer="' + esc(t.link) + '" aria-label="Reinhören">🎧</button>' +
+          '<button class="dazu' + (t.drin ? " ok" : "") + '" data-dazu="' + esc(uri) + '" data-nur="' + esc(t.id) + '" aria-label="Ins Regal">' + (t.drin ? "✓" : "+") + "</button></div>";
+      }).join("");
+  }
+  function inhaltZu() { inhaltUri = null; $("inhalt").classList.remove("an"); }
+
   async function dazu(btn) {
     if (btn.classList.contains("ok") || btn.classList.contains("laed")) return;
     btn.classList.add("laed"); btn.textContent = "…";
-    var j = await api("dazu", { uri: btn.dataset.dazu });
+    var gross = btn.classList.contains("ialle"), vorher = btn.textContent;
+    var j = await api("dazu", btn.dataset.nur ? { uri: btn.dataset.dazu, nur: btn.dataset.nur } : { uri: btn.dataset.dazu });
     btn.classList.remove("laed");
-    if (!j.ok) { btn.textContent = "+"; meldung(fehlerText(j.fehler)); return; }
-    btn.classList.add("ok"); btn.textContent = "✓";
+    if (!j.ok) { btn.textContent = gross ? vorher : "+"; meldung(fehlerText(j.fehler)); return; }
+    btn.classList.add("ok"); btn.textContent = gross ? "✓ Im Regal" : "✓";
+    if (gross) [].forEach.call(document.querySelectorAll(".iteil .dazu"), function (b) { b.classList.add("ok"); b.textContent = "✓"; });
     daten.regal = j.regal; malen();
     meldung(j.neu > 1 ? j.neu + " Geschichten ins Regal gelegt ✨" : j.neu === 1 ? "Ins Regal gelegt ✨" : "War schon im Regal");
   }
@@ -233,11 +257,14 @@
 
   // ---------- Klicks ----------
   document.addEventListener("click", function (e) {
-    var t = e.target.closest("button,[data-auf],.geraet,#mini");
+    var t = e.target.closest("button,[data-auf],[data-inhalt],.geraet,#mini");
     if (!t) return;
+    if (t.dataset.hoer != null) return reinhoeren(t.dataset.hoer);
+    if (t.id === "izu") return inhaltZu();
     if (t.dataset.mehr) { e.stopPropagation(); return menue(t.dataset.mehr); }
     if (t.dataset.held) { e.stopPropagation(); var a = aktuelle(); return umschalten(a && a.id); }
     if (t.dataset.dazu) return dazu(t);
+    if (t.dataset.inhalt) return inhalt(t.dataset.inhalt);
     if (t.dataset.tun === "weg" && !t.dataset.sicher) { t.dataset.sicher = "1"; t.textContent = "🗑  Wirklich? Nochmal tippen"; t.style.color = "var(--rosa)"; return; } // Rueckfrage im Menue (confirm() geht in der Handy-App nicht)
     if (t.dataset.tun) return tun(t.dataset.tun, t.dataset.id);
     if (t.dataset.kap != null) return spielen({ id: offen, kapitel: +t.dataset.kap });
@@ -261,6 +288,12 @@
   });
   $("blatt").addEventListener("click", function (e) { if (e.target === $("blatt")) $("blatt").classList.remove("an"); });
   $("suchform").addEventListener("submit", function (e) { e.preventDefault(); var q = $("q").value.trim(); if (q) { $("q").blur(); suchen(q); } });
+  window.mrZurueck = function () {
+    if ($("blatt").classList.contains("an")) { $("blatt").classList.remove("an"); return true; }
+    if (inhaltUri) { inhaltZu(); return true; }
+    if (offen) { schliessen(); return true; }
+    return false;
+  };
   window.addEventListener("popstate", function () { if (offen) schliessen(); });
   document.addEventListener("visibilitychange", function () { if (!document.hidden && localStorage.getItem(KEY)) status(); });
 

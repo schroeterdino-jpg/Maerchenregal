@@ -31,6 +31,18 @@ async function kapitel(uri) {
   return { typ, name: k.name || "", sub: typ === "album" ? (k.artists || []).map((a) => a.name).join(", ") : ((k.owner || {}).display_name || "Playlist"), cover: K.bild(k.images), roh, albumId: typ === "album" ? id : "" };
 }
 
+// Geschichten aus Album/Playlist. einzeln=true: bei Alben jedes Stueck als eigene Geschichte (zum Reinschauen/Einzeln-Hinzufuegen)
+function geschichten(uri, k, einzeln) {
+  const tr = (t) => ({ uri: t.uri, ms: t.duration_ms || 0, name: t.name || "" });
+  if (k.typ === "album") {
+    if (einzeln) return k.roh.map((t) => ({ id: t.uri, uri: t.uri, name: t.name || "Geschichte", sub: k.name, cover: k.cover, tracks: [tr(t)] }));
+    return [{ id: uri, uri, name: k.name, sub: k.sub, cover: k.cover, tracks: k.roh.map(tr) }];
+  }
+  return L.nachAlbenTeilen(k.roh.map((t) => ({ uri: t.uri, ms: t.duration_ms || 0, name: t.name, albumId: (t.album || {}).id || "", album: (t.album || {}).name || "", kuenstler: ((t.album || {}).artists || t.artists || []).map((y) => y.name).join(", "), cover: K.bild((t.album || {}).images) })));
+}
+// Spotify-Link zum Reinhoeren (oeffnet die Spotify-App)
+function spLink(u) { const m = /^spotify:(album|playlist|track):([A-Za-z0-9]+)$/.exec(String(u || "")); return m ? "https://open.spotify.com/" + m[1] + "/" + m[2] : ""; }
+
 function oeffentlich(regal, fort, stand) {
   return {
     regal: regal.map((g) => ({ id: g.id, name: g.name, sub: g.sub, cover: g.cover, kapitel: g.tracks.length, prozent: L.prozent(g, fort[g.id]), rest: L.rest(g, fort[g.id]), gestartet: !!fort[g.id], fertig: !!(fort[g.id] && fort[g.id].fertig), k: fort[g.id] ? fort[g.id].k : 0, neu: !fort[g.id] && Date.now() - (g.dazu || 0) < 3 * 864e5 })),
@@ -79,15 +91,23 @@ module.exports = async (req, res) => {
       if (!K.ok(r)) return antwort(res, 502, { fehler: "spotify_" + r.status });
       return antwort(res, 200, { playlists: ((r.json || {}).items || []).filter(Boolean).map((x) => ({ uri: x.uri, name: x.name, sub: ((x.tracks || x.items || {}).total || 0) + " Titel", cover: K.bild(x.images) })) });
     }
-    if (a === "dazu") { // Album als eine Geschichte, Playlist als mehrere (je Album eine) ins Regal
-      const b = await koerper(req), uri = String(b.uri || "");
+    if (a === "inhalt") { // reinschauen: was steckt in einem Album / einer Playlist
+      const uri = String((req.query && req.query.uri) || "");
+      if (!URI.test(uri)) return antwort(res, 400, { fehler: "ungueltig" });
+      const k = await kapitel(uri);
+      if (!k || !k.roh.length) return antwort(res, 502, { fehler: "nichts_gefunden" });
+      const im = new Set((await K.lies("regal", [])).map((g) => g.id));
+      const teile = geschichten(uri, k, true).map((g) => ({ id: g.id, name: g.name, sub: g.sub, cover: g.cover, ms: g.tracks.reduce((s, t) => s + (t.ms || 0), 0), kapitel: g.tracks.length, link: spLink(g.uri || g.tracks[0].uri), drin: im.has(g.id) }));
+      return antwort(res, 200, { typ: k.typ, name: k.name, sub: k.sub, cover: k.cover, link: spLink(uri), drin: im.has(uri), teile });
+    }
+    if (a === "dazu") { // Album als eine Geschichte, Playlist als mehrere (je Album eine); mit "nur" einzeln
+      const b = await koerper(req), uri = String(b.uri || ""), nur = b.nur ? String(b.nur) : "";
       if (!URI.test(uri)) return antwort(res, 400, { fehler: "ungueltig" });
       const k = await kapitel(uri);
       if (!k || !k.roh.length) return antwort(res, 502, { fehler: "nichts_gefunden" });
       const regal = await K.lies("regal", []);
-      let neu;
-      if (k.typ === "album") neu = [{ id: uri, uri, name: k.name, sub: k.sub, cover: k.cover, tracks: k.roh.map((t) => ({ uri: t.uri, ms: t.duration_ms || 0, name: t.name || "" })) }];
-      else neu = L.nachAlbenTeilen(k.roh.map((t) => ({ uri: t.uri, ms: t.duration_ms || 0, name: t.name, albumId: (t.album || {}).id || "", album: (t.album || {}).name || "", kuenstler: ((t.album || {}).artists || t.artists || []).map((y) => y.name).join(", "), cover: K.bild((t.album || {}).images) })));
+      let neu = nur ? geschichten(uri, k, true).filter((g) => g.id === nur) : geschichten(uri, k, false);
+      if (!neu.length) return antwort(res, 404, { fehler: "nichts_gefunden" });
       const da = new Set(regal.map((g) => g.id));
       const plus = neu.filter((g) => !da.has(g.id)).map((g) => Object.assign(g, { dazu: Date.now() }));
       const voll = regal.concat(plus).slice(0, 300);
