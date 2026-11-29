@@ -15,4 +15,5 @@ jobs:
       - name: Syntax
         run: |
           node --check app.js
-          node -e "require('./api/mr.js'); require('./api/cron.js')"
+          node -e "require('./api/mr.js'); require('./api/cron.js'); require('./api/alexa.js')"
+          node tests/alexa.js
