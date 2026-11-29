@@ -1,0 +1,85 @@
+"use strict";
+// Prueft die Weiterhoeren-Logik ohne Netz: node tests/logik.js
+const assert = require("assert");
+const L = require("../api/_logik");
+
+const g = (id, n) => ({ id, name: id, tracks: Array.from({ length: n }, (_, i) => ({ uri: "spotify:track:" + id + i, ms: 180000 })) });
+const regal = [g("cinderella", 3), g("robinhood", 4), g("dschungel", 2)];
+let fehler = 0;
+function test(name, fn) { try { fn(); console.log("ok  " + name); } catch (e) { fehler++; console.log("FEHLER  " + name + "\n   " + e.message); } }
+
+test("leeres Regal: nichts zu spielen", () => assert.strictEqual(L.abspielPlan([], {}, null), null));
+
+test("ganz neu: erste Geschichte von vorne, Folge-Geschichten haengen dran", () => {
+  const p = L.abspielPlan(regal, {}, null);
+  assert.strictEqual(p.id, "cinderella"); assert.strictEqual(p.position_ms, 0);
+  assert.strictEqual(p.uris.length, 9); assert.strictEqual(p.uris[3], "spotify:track:robinhood0");
+});
+
+test("Timer stoppt mitten in Robin Hood: naechster Abend genau dort (3 s zurueck)", () => {
+  const stand = L.standAus(regal, "spotify:track:robinhood2", 95000, false, 1);
+  assert.ok(stand && !stand.fertig);
+  const fort = L.fortschrittNeu({}, regal, { id: "cinderella", k: 2 }, stand);
+  assert.ok(fort.cinderella.fertig, "Cinderella ist durchgelaufen");
+  const p = L.abspielPlan(regal, fort, stand);
+  assert.strictEqual(p.id, "robinhood"); assert.strictEqual(p.k, 2);
+  assert.strictEqual(p.position_ms, 92000);
+  assert.strictEqual(p.uris[0], "spotify:track:robinhood2");
+  assert.strictEqual(p.uris[2], "spotify:track:dschungel0");
+});
+
+test("NICHT wieder bei Cinderella anfangen, wenn Robin Hood dran ist", () => {
+  const stand = { id: "robinhood", k: 0, pos: 1000 };
+  const p = L.abspielPlan(regal, { cinderella: { fertig: true, k: 2 }, robinhood: { k: 0, pos: 1000 } }, stand);
+  assert.notStrictEqual(p.id, "cinderella");
+});
+
+test("Kapitel fast zu Ende: naechstes Kapitel", () => {
+  const fort = { robinhood: { k: 1, pos: 176000 } };
+  const p = L.abspielPlan(regal, fort, { id: "robinhood" });
+  assert.strictEqual(p.k, 2); assert.strictEqual(p.position_ms, 0);
+});
+
+test("Geschichte ganz zu Ende: beim Weiterhoeren die naechste", () => {
+  const stand = L.standAus(regal, "spotify:track:cinderella2", 179000, false, 1);
+  assert.ok(stand.fertig);
+  const fort = L.fortschrittNeu({}, regal, null, stand);
+  const p = L.abspielPlan(regal, fort, stand);
+  assert.strictEqual(p.id, "robinhood"); assert.strictEqual(p.k, 0);
+});
+
+test("fertige Geschichte gezielt antippen: von vorne", () => {
+  const p = L.abspielPlan(regal, { cinderella: { fertig: true, k: 2 } }, { id: "robinhood" }, { startId: "cinderella" });
+  assert.strictEqual(p.id, "cinderella"); assert.strictEqual(p.k, 0);
+});
+
+test("Kapitel aus der Liste waehlen", () => {
+  const p = L.abspielPlan(regal, {}, null, { startId: "robinhood", kapitel: 3 });
+  assert.strictEqual(p.k, 3); assert.strictEqual(p.uris[0], "spotify:track:robinhood3");
+});
+
+test("von vorne", () => {
+  const p = L.abspielPlan(regal, { robinhood: { k: 2, pos: 5000 } }, { id: "robinhood" }, { startId: "robinhood", vonVorne: true });
+  assert.strictEqual(p.k, 0); assert.strictEqual(p.position_ms, 0);
+});
+
+test("fremde Musik wird ignoriert", () => assert.strictEqual(L.standAus(regal, "spotify:track:xyz", 1000, true), null));
+
+test("Prozent und Restzeit", () => {
+  assert.strictEqual(L.prozent(regal[1], { k: 2, pos: 0 }), 50);
+  assert.strictEqual(L.rest(regal[1], { k: 2, pos: 0 }), 360000);
+  assert.strictEqual(L.prozent(regal[1], { fertig: true }), 100);
+});
+
+test("Playlist wird nach Alben in Geschichten geteilt", () => {
+  const t = [{ uri: "a1", albumId: "A", album: "Cinderella" }, { uri: "a2", albumId: "A" }, { uri: "b1", albumId: "B", album: "Robin Hood" }];
+  const r = L.nachAlbenTeilen(t);
+  assert.strictEqual(r.length, 2); assert.strictEqual(r[0].tracks.length, 2); assert.strictEqual(r[1].name, "Robin Hood"); assert.strictEqual(r[0].id, "spotify:album:A");
+});
+
+test("hoechstens 100 Kapitel auf einmal", () => {
+  const gross = [g("x", 80), g("y", 80)];
+  assert.strictEqual(L.abspielPlan(gross, {}, null).uris.length, 100);
+});
+
+if (fehler) { console.log(fehler + " Fehler"); process.exit(1); } else console.log("alle Tests ok");
