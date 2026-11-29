@@ -262,9 +262,30 @@
   window.addEventListener("popstate", function () { if (offen) schliessen(); });
   document.addEventListener("visibilitychange", function () { if (!document.hidden && localStorage.getItem(KEY)) status(); });
 
+  // ---------- Update-Meldung (nur in der Handy-App) ----------
+  async function updatePruefen() {
+    try {
+      if (!window.MRApp) return;
+      var v = JSON.parse(MRApp.version() || "{}");
+      if (!v.code || !v.repo) return;
+      var rel = await fetch("https://api.github.com/repos/" + v.repo + "/releases/latest").then(function (r) { return r.ok ? r.json() : null; });
+      var nr = rel && parseInt(String(rel.tag_name || "").replace(/\D/g, ""), 10);
+      var apk = rel && (rel.assets || []).find(function (a) { return /\.apk$/.test(a.name); });
+      if (!nr || !apk || nr <= v.code) return;
+      var b = document.createElement("button");
+      b.textContent = "✨ Neue Version da – hier tippen";
+      b.style.cssText = "position:fixed;left:20px;right:20px;top:calc(var(--sit) + 10px);z-index:99;padding:14px;border:0;border-radius:16px;background:var(--gold);color:#1a1530;font:600 15px 'DM Sans',sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.4)";
+      b.onclick = function () { MRApp.oeffnen(apk.browser_download_url); b.remove(); };
+      document.body.appendChild(b);
+    } catch (e) { }
+  }
+
   // ---------- Start ----------
   (async function () {
     gruss();
+    // Handy-App: eingebauter Schluessel statt Spotify-Anmeldung
+    try { if (window.MRApp && !localStorage.getItem(KEY)) { var ak = MRApp.schluessel(); if (ak) localStorage.setItem(KEY, ak); } } catch (e) { }
+    updatePruefen();
     var halt = await rueckweg();
     if (halt || !localStorage.getItem(KEY)) return zeigeStart();
     var j = await api("regal");
