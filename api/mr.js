@@ -43,6 +43,11 @@ function geschichten(uri, k, einzeln) {
 // Spotify-Link zum Reinhoeren (oeffnet die Spotify-App)
 function spLink(u) { const m = /^spotify:(album|playlist|track):([A-Za-z0-9]+)$/.exec(String(u || "")); return m ? "https://open.spotify.com/" + m[1] + "/" + m[2] : ""; }
 
+async function timerInfo() {
+  const ein = await K.lies("einstellung", {}), schlaf = await K.lies("schlaf", null);
+  return { timer: ein.timer || 0, timerRest: schlaf && schlaf.ende ? Math.max(0, schlaf.ende - Date.now()) : 0 };
+}
+
 function oeffentlich(regal, fort, stand) {
   return {
     regal: regal.map((g) => ({ id: g.id, name: g.name, sub: g.sub, cover: g.cover, kapitel: g.tracks.length, prozent: L.prozent(g, fort[g.id]), rest: L.rest(g, fort[g.id]), gestartet: !!fort[g.id], fertig: !!(fort[g.id] && fort[g.id].fertig), k: fort[g.id] ? fort[g.id].k : 0, neu: !fort[g.id] && Date.now() - (g.dazu || 0) < 3 * 864e5 })),
@@ -69,7 +74,15 @@ module.exports = async (req, res) => {
     if (a === "status") {
       const s = await K.standAktualisieren();
       const geraet = await K.lies("geraet", null);
-      return antwort(res, 200, Object.assign(oeffentlich(s.regal, s.fort, s.stand), { spieler: s.spieler, geraet }));
+      return antwort(res, 200, Object.assign(oeffentlich(s.regal, s.fort, s.stand), { spieler: s.spieler, geraet }, await timerInfo()));
+    }
+    if (a === "timer") { // Einschlaf-Timer einstellen (Minuten, 0 = aus); laeuft gerade etwas, zaehlt er ab jetzt
+      const b = await koerper(req), min = Math.max(0, Math.min(180, parseInt(b.min, 10) || 0));
+      await K.schreib("einstellung", Object.assign(await K.lies("einstellung", {}), { timer: min }));
+      const alt = await K.lies("schlaf", null), s = await K.standAktualisieren();
+      if (alt && alt.vol0 != null && s.spieler && s.spieler.geraetId) await K.sp("PUT", "/me/player/volume?volume_percent=" + alt.vol0 + "&device_id=" + encodeURIComponent(s.spieler.geraetId));
+      await K.schreib("schlaf", min > 0 && s.spieler && s.spieler.spielt ? { ende: Date.now() + min * 60000, vol0: null } : null);
+      return antwort(res, 200, Object.assign({ ok: true }, await timerInfo()));
     }
     if (a === "regal") {
       const regal = await K.lies("regal", []), fort = await K.lies("fort", {}), stand = await K.lies("stand", null);
@@ -79,23 +92,27 @@ module.exports = async (req, res) => {
       const q = String((req.query && req.query.q) || "").trim().slice(0, 100);
       if (!q) return antwort(res, 200, { alben: [], playlists: [] });
       const r = await K.sp("GET", "/search?q=" + encodeURIComponent(q) + "&type=album,playlist&limit=10&market=DE");
+      const besitzer = await K.lies("besitzer", null);
       if (!K.ok(r)) return antwort(res, 502, { fehler: "spotify_" + r.status });
       const j = r.json || {}, L2 = (k) => ((j[k] || {}).items || []).filter(Boolean);
       return antwort(res, 200, {
         alben: L2("albums").map((x) => ({ uri: x.uri, name: x.name, sub: (x.artists || []).map((y) => y.name).join(", "), cover: K.bild(x.images), kapitel: x.total_tracks || 0 })),
-        playlists: L2("playlists").map((x) => ({ uri: x.uri, name: x.name, sub: (x.owner || {}).display_name || "", cover: K.bild(x.images) }))
+        // fremde Playlists kann Spotify uns nicht mehr auslesen (seit Feb. 2026): nur eigene zeigen
+        playlists: L2("playlists").filter((x) => besitzer && (x.owner || {}).id === besitzer.id).map((x) => ({ uri: x.uri, name: x.name, sub: (x.owner || {}).display_name || "", cover: K.bild(x.images) })),
+        fremde: L2("playlists").filter((x) => !besitzer || (x.owner || {}).id !== besitzer.id).length
       });
     }
     if (a === "meineplaylists") {
       const r = await K.sp("GET", "/me/playlists?limit=50");
       if (!K.ok(r)) return antwort(res, 502, { fehler: "spotify_" + r.status });
-      return antwort(res, 200, { playlists: ((r.json || {}).items || []).filter(Boolean).map((x) => ({ uri: x.uri, name: x.name, sub: ((x.tracks || x.items || {}).total || 0) + " Titel", cover: K.bild(x.images) })) });
+      const besitzer = await K.lies("besitzer", null);
+      return antwort(res, 200, { playlists: ((r.json || {}).items || []).filter((x) => x && (!besitzer || x.collaborative || (x.owner || {}).id === besitzer.id)).map((x) => ({ uri: x.uri, name: x.name, sub: ((x.tracks || x.items || {}).total || 0) + " Titel", cover: K.bild(x.images) })) });
     }
     if (a === "inhalt") { // reinschauen: was steckt in einem Album / einer Playlist
       const uri = String((req.query && req.query.uri) || "");
       if (!URI.test(uri)) return antwort(res, 400, { fehler: "ungueltig" });
       const k = await kapitel(uri);
-      if (!k || !k.roh.length) return antwort(res, 502, { fehler: "nichts_gefunden" });
+      if (!k || !k.roh.length) return antwort(res, 502, { fehler: /^spotify:playlist:/.test(uri) ? "fremde_playlist" : "nichts_gefunden" });
       const im = new Set((await K.lies("regal", [])).map((g) => g.id));
       const teile = geschichten(uri, k, true).map((g) => ({ id: g.id, name: g.name, sub: g.sub, cover: g.cover, ms: g.tracks.reduce((s, t) => s + (t.ms || 0), 0), kapitel: g.tracks.length, link: spLink(g.uri || g.tracks[0].uri), drin: im.has(g.id) }));
       return antwort(res, 200, { typ: k.typ, name: k.name, sub: k.sub, cover: k.cover, link: spLink(uri), drin: im.has(uri), teile });
@@ -104,7 +121,7 @@ module.exports = async (req, res) => {
       const b = await koerper(req), uri = String(b.uri || ""), nur = b.nur ? String(b.nur) : "";
       if (!URI.test(uri)) return antwort(res, 400, { fehler: "ungueltig" });
       const k = await kapitel(uri);
-      if (!k || !k.roh.length) return antwort(res, 502, { fehler: "nichts_gefunden" });
+      if (!k || !k.roh.length) return antwort(res, 502, { fehler: /^spotify:playlist:/.test(uri) ? "fremde_playlist" : "nichts_gefunden" });
       const regal = await K.lies("regal", []);
       let neu = nur ? geschichten(uri, k, true).filter((g) => g.id === nur) : geschichten(uri, k, false);
       if (!neu.length) return antwort(res, 404, { fehler: "nichts_gefunden" });

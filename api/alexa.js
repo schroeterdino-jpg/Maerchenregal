@@ -2,6 +2,7 @@
 // Alexa-Skill "Maerchenregal": "Alexa, oeffne Maerchenregal" (oder die Routine "Schlafen gehen")
 // spielt die Geschichte auf dem Echo genau da weiter, wo sie zuletzt aufgehoert hat.
 const K = require("./_kern");
+const L = require("./_logik");
 
 function sag(text, ende) {
   return { version: "1.0", response: { outputSpeech: { type: "PlainText", text }, shouldEndSession: ende !== false } };
@@ -24,13 +25,16 @@ async function echt(b) {
   return fest === app;
 }
 
-async function weiter() {
+const kurz = (n) => String(n || "").replace(/\s*\((das )?(original-)?h(ö|oe)rspiel[^)]*\)\s*/ig, " ").trim();
+
+async function weiter(opt) {
   const regal = await K.lies("regal", []);
-  let r = await K.abspielen({});
-  for (let i = 0; i < 2 && !r.ok && r.fehler === "kein_echo"; i++) { await K.schlaf(1500); r = await K.abspielen({}); }
+  let r = await K.abspielen(opt || {});
+  for (let i = 0; i < 2 && !r.ok && r.fehler === "kein_echo"; i++) { await K.schlaf(1500); r = await K.abspielen(opt || {}); }
   if (r.ok) {
     const g = regal.find((x) => x.id === r.id);
-    const name = g ? String(g.name).replace(/\s*\((das )?(original-)?h(ö|oe)rspiel[^)]*\)\s*/ig, " ").trim() : "";
+    const name = g ? kurz(g.name) : "";
+    if (opt && opt.startId) return sag(name ? "Gute Nacht. Jetzt kommt " + name + "." : "Gute Nacht.");
     return sag(name ? "Gute Nacht. Weiter geht's mit " + name + "." : "Gute Nacht.");
   }
   if (r.fehler === "regal_leer") return sag("Im Märchenregal liegt noch keine Geschichte. Such dir in der App eine aus.");
@@ -47,7 +51,14 @@ module.exports = async (req, res) => {
     if (r.type === "SessionEndedRequest") return senden(res, { version: "1.0", response: {} });
     if (r.type === "LaunchRequest" || intent === "WeiterIntent" || intent === "AMAZON.ResumeIntent") return senden(res, await weiter());
     if (intent === "AMAZON.StopIntent" || intent === "AMAZON.CancelIntent" || intent === "AMAZON.PauseIntent") { await K.standAktualisieren().catch(() => {}); await K.sp("PUT", "/me/player/pause").catch(() => {}); return senden(res, sag("Gute Nacht.")); }
-    if (intent === "AMAZON.HelpIntent") return senden(res, sag("Sag einfach: Alexa, öffne Märchenregal. Dann geht die Geschichte da weiter, wo sie aufgehört hat.", true));
+    if (intent === "GeschichteIntent") { // "Alexa, sag Märchenregal: spiel Aladdin"
+      const wunsch = String(((((r.intent || {}).slots || {}).name || {}).value) || "").trim();
+      if (!wunsch) return senden(res, await weiter());
+      const g = L.findeGeschichte(await K.lies("regal", []), wunsch);
+      if (!g) return senden(res, sag(wunsch + " habe ich nicht im Märchenregal gefunden. Leg die Geschichte erst in der App ins Regal."));
+      return senden(res, await weiter({ startId: g.id }));
+    }
+    if (intent === "AMAZON.HelpIntent") return senden(res, sag("Sag einfach: Alexa, öffne Märchenregal. Dann geht die Geschichte da weiter, wo sie aufgehört hat. Oder sag: Alexa, sag Märchenregal, spiel Aladdin.", true));
     return senden(res, await weiter());
   } catch (e) {
     return senden(res, sag("Das Märchenregal ist gerade nicht erreichbar."));

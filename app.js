@@ -20,6 +20,7 @@
     regal_leer: "Das Regal ist noch leer. Such dir erst eine Geschichte aus.",
     kein_premium: "Spotify lässt das Abspielen nicht zu (Premium nötig).",
     nichts_gefunden: "Dazu hat Spotify nichts gefunden.",
+    fremde_playlist: "Spotify lässt fremde Playlists nicht auslesen. Kopiere sie in Spotify in eine eigene Playlist (⋯ → Zu anderer Playlist hinzufügen → Neue Playlist), dann findest du sie hier unter „Meine Playlists“.",
     nicht_angemeldet: "Bitte neu mit Spotify verbinden.",
     speicher_fehlt: "Der Speicher ist noch nicht eingerichtet."
   };
@@ -161,6 +162,7 @@
     var j = await api("suche", null, "&q=" + encodeURIComponent(q));
     if (j.fehler) { $("ergebnisse").innerHTML = '<div class="leer">' + esc(fehlerText(j.fehler)) + "</div>"; return; }
     var html = zeilen(j.alben || [], "al");
+    if (j.fremde && !(j.playlists || []).length) html += '<div style="font-size:12px;color:var(--lila);margin-top:14px">Playlists von anderen Leuten kann Spotify hier leider nicht zeigen. Tipp: in Spotify in eine eigene Playlist kopieren, dann unter „Meine Playlists“.</div>';
     if ((j.playlists || []).length) html += '<h2>Playlists</h2><div style="font-size:12px;color:var(--lila);margin:-6px 0 6px">Eine Playlist wird in einzelne Geschichten aufgeteilt.</div>' + zeilen(j.playlists, "pl");
     $("ergebnisse").innerHTML = html;
   }
@@ -251,6 +253,19 @@
   async function status() {
     var j = await api("status");
     if (j.regal) { daten.regal = j.regal; daten.stand = j.stand; daten.spieler = j.spieler; malen(); }
+    if (j.timer != null) { daten.timer = j.timer; daten.timerRest = j.timerRest; timerMalen(); }
+  }
+  // ---------- Einschlaf-Timer ----------
+  function timerMalen() {
+    var m = daten.timer || 0, r = daten.timerRest || 0;
+    [].forEach.call(document.querySelectorAll("#timerwahl button"), function (b) { b.classList.toggle("an", +b.dataset.timer === m); });
+    $("timerinfo").textContent = !m ? "Aus – die Geschichte läuft, bis du stoppst" : r > 0 ? "Noch " + Math.max(1, Math.ceil(r / 60000)) + " Min · wird am Ende langsam leiser" : m + " Min ab Start · wird am Ende langsam leiser";
+  }
+  async function timerSetzen(min) {
+    daten.timer = min; daten.timerRest = 0; timerMalen();
+    var j = await api("timer", { min: min });
+    if (j.ok) { daten.timer = j.timer; daten.timerRest = j.timerRest; timerMalen(); meldung(min ? "Timer: " + min + " Minuten 🌙" : "Timer aus"); }
+    else meldung(fehlerText(j.fehler));
   }
   var takt;
   function takten() { clearInterval(takt); takt = setInterval(function () { if (!document.hidden) status(); }, 5000); }
@@ -260,6 +275,7 @@
     var t = e.target.closest("button,[data-auf],[data-inhalt],.geraet,#mini");
     if (!t) return;
     if (t.dataset.hoer != null) return reinhoeren(t.dataset.hoer);
+    if (t.dataset.timer != null) return timerSetzen(+t.dataset.timer);
     if (t.id === "izu") return inhaltZu();
     if (t.dataset.mehr) { e.stopPropagation(); return menue(t.dataset.mehr); }
     if (t.dataset.held) { e.stopPropagation(); var a = aktuelle(); return umschalten(a && a.id); }
