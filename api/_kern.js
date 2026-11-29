@@ -28,6 +28,8 @@ async function lies(key, standard) {
 async function schreib(key, wert) { await redis(["SET", "mr:" + key, JSON.stringify(wert)]); }
 
 // ---------- Geraete-Schluessel (wer die App benutzen darf) ----------
+// Fingerabdruck des Schluessels, den die Handy-App beim Bau eingebaut bekommt (aus dem GitHub-Secret MR_GEHEIM)
+const APP_HASH = "d6cbd241feec69bcf26c0481cfa05448fe8889814f6c16add2cc0984eb2af370";
 const hash = (s) => crypto.createHash("sha256").update(String(s)).digest("hex");
 async function neuerSchluessel() {
   const k = crypto.randomBytes(24).toString("base64url");
@@ -37,6 +39,7 @@ async function neuerSchluessel() {
 async function erlaubt(req) {
   const k = String(req.headers["x-mr-key"] || "");
   if (k.length < 20) return false;
+  if (hash(k) === APP_HASH) return true; // fest eingebauter Schluessel der Handy-App
   return (await redis(["SISMEMBER", "mr:schluessel", hash(k)])) === 1;
 }
 

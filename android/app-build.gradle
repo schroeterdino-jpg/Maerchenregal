@@ -1,0 +1,35 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'de.dino.maerchenregal'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'de.dino.maerchenregal'
+        minSdk 26
+        targetSdk 36
+        versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+        versionName '1.0'
+    }
+
+    signingConfigs {
+        mr {
+            storeFile file('mr.jks')
+            storePassword System.getenv('MR_GEHEIM')
+            keyAlias 'mr'
+            keyPassword System.getenv('MR_GEHEIM')
+        }
+    }
+
+    buildTypes {
+        debug { signingConfig signingConfigs.mr }
+        release { signingConfig signingConfigs.mr }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
