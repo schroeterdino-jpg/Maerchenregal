@@ -194,10 +194,11 @@
     $("blatt").classList.remove("an");
     if (was === "abbr") return;
     if (was === "spielen") return spielen({ id: id });
-    if (was === "weg" && !confirm("Wirklich aus dem Regal nehmen?")) return;
     var j = await api("aendern", { id: id, was: was });
     if (j.regal) { daten.regal = j.regal; daten.stand = j.stand; malen(); }
+    else if (j.fehler) meldung(fehlerText(j.fehler));
     if (was === "vorne") meldung("Beim nächsten Abspielen geht es von vorne los.");
+    if (was === "weg" && j.regal) meldung("Aus dem Regal genommen.");
   }
 
   // ---------- Echo ----------
@@ -237,6 +238,7 @@
     if (t.dataset.mehr) { e.stopPropagation(); return menue(t.dataset.mehr); }
     if (t.dataset.held) { e.stopPropagation(); var a = aktuelle(); return umschalten(a && a.id); }
     if (t.dataset.dazu) return dazu(t);
+    if (t.dataset.tun === "weg" && !t.dataset.sicher) { t.dataset.sicher = "1"; t.textContent = "🗑  Wirklich? Nochmal tippen"; t.style.color = "var(--rosa)"; return; } // Rueckfrage im Menue (confirm() geht in der Handy-App nicht)
     if (t.dataset.tun) return tun(t.dataset.tun, t.dataset.id);
     if (t.dataset.kap != null) return spielen({ id: offen, kapitel: +t.dataset.kap });
     if (t.dataset.st) return steuern(t.dataset.st);
