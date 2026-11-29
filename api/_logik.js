@@ -102,4 +102,40 @@ function nachAlbenTeilen(tracks) {
   return out.map((g) => ({ id: g.albumId ? "spotify:album:" + g.albumId : "eigen:" + g.tracks[0].uri, uri: g.albumId ? "spotify:album:" + g.albumId : "", name: g.name, sub: g.sub, cover: g.cover, tracks: g.tracks }));
 }
 
-module.exports = { karte, prozent, rest, standAus, fortschrittNeu, abspielPlan, nachAlbenTeilen, MAX_URIS, ENDE_PUFFER };
+// ---------- Einschlaf-Timer ----------
+// schlaf: { ende, vol0 } (vol0 = Lautstaerke vor dem Leiserwerden). sp: { spielt, vol, kannLeiser } oder null.
+// Gibt { aktion: "nichts" | "leiser" | "stopp" | "aufraeumen", vol?, schlaf? }
+const LEISER_AB = 5 * 60000;
+function timerSchritt(schlaf, jetzt, sp) {
+  if (!schlaf || !schlaf.ende) return { aktion: "nichts" };
+  const rest = schlaf.ende - jetzt;
+  if (rest <= 15000) return { aktion: sp && sp.spielt ? "stopp" : "aufraeumen", vol: schlaf.vol0 != null ? schlaf.vol0 : null };
+  if (!sp || !sp.spielt || !sp.kannLeiser || sp.vol == null || rest > LEISER_AB) return { aktion: "nichts" };
+  const vol0 = schlaf.vol0 != null ? schlaf.vol0 : sp.vol;
+  const ziel = Math.round(vol0 * Math.max(0.15, Math.min(1, rest / LEISER_AB)));
+  const neu = Object.assign({}, schlaf, { vol0 });
+  if (ziel < sp.vol) return { aktion: "leiser", vol: ziel, schlaf: neu };
+  return schlaf.vol0 == null ? { aktion: "merken", schlaf: neu } : { aktion: "nichts" };
+}
+
+// ---------- Geschichte per Sprache finden ("spiel Aladdin") ----------
+function norm(t) {
+  return String(t || "").toLowerCase().replace(/\([^)]*\)/g, " ").replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
+    .replace(/[^a-z0-9 ]+/g, " ").replace(/\b(die|der|das|und|von|vom|mit|geschichte|hoerspiel|hoerbuch|disney|pixar|film|zum|bitte|mal)\b/g, " ").replace(/\s+/g, " ").trim();
+}
+function findeGeschichte(regal, text) {
+  const q = norm(text).split(" ").filter((w) => w.length > 1);
+  if (!q.length) return null;
+  let best = null, bestWert = 0;
+  for (const g of regal || []) {
+    const w = norm(g.name).split(" ").filter(Boolean);
+    if (!w.length) continue;
+    let treffer = 0;
+    for (const x of q) if (w.some((y) => y === x || (x.length >= 4 && (y.startsWith(x) || x.startsWith(y) && y.length >= 4)))) treffer++;
+    const wert = treffer / q.length + (treffer ? 0.01 * treffer / w.length : 0);
+    if (wert > bestWert) { bestWert = wert; best = g; }
+  }
+  return bestWert >= 0.5 ? best : null;
+}
+
+module.exports = { findeGeschichte, timerSchritt, LEISER_AB, karte, prozent, rest, standAus, fortschrittNeu, abspielPlan, nachAlbenTeilen, MAX_URIS, ENDE_PUFFER };

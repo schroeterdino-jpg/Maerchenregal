@@ -82,4 +82,18 @@ test("hoechstens 100 Kapitel auf einmal", () => {
   assert.strictEqual(L.abspielPlan(gross, {}, null).uris.length, 100);
 });
 
+// ---------- Einschlaf-Timer und Sprache ----------
+{
+  const T = 1000000, M = 60000;
+  test("Timer: lange vor Ende nichts tun", () => { assert.strictEqual(L.timerSchritt({ ende: T + 20 * M, vol0: null }, T, { spielt: true, vol: 50, kannLeiser: true }).aktion, "nichts"); });
+  test("Timer: 5 Min vor Ende Lautstaerke merken", () => { const r = L.timerSchritt({ ende: T + 5 * M, vol0: null }, T, { spielt: true, vol: 50, kannLeiser: true }); assert.strictEqual(r.aktion, "merken"); assert.strictEqual(r.schlaf.vol0, 50); });
+  test("Timer: wird Schritt fuer Schritt leiser", () => { const r = L.timerSchritt({ ende: T + 2 * M, vol0: 50 }, T, { spielt: true, vol: 40, kannLeiser: true }); assert.strictEqual(r.aktion, "leiser"); assert.strictEqual(r.vol, 20); });
+  test("Timer: nie ganz stumm", () => { const r = L.timerSchritt({ ende: T + 20000, vol0: 60 }, T, { spielt: true, vol: 20, kannLeiser: true }); assert.strictEqual(r.vol, 9); });
+  test("Timer: am Ende anhalten, alte Lautstaerke zurueck", () => { const r = L.timerSchritt({ ende: T, vol0: 50 }, T, { spielt: true, vol: 8, kannLeiser: true }); assert.strictEqual(r.aktion, "stopp"); assert.strictEqual(r.vol, 50); });
+  test("Timer: schon pausiert -> nur aufraeumen", () => { assert.strictEqual(L.timerSchritt({ ende: T - M, vol0: 50 }, T, { spielt: false }).aktion, "aufraeumen"); });
+  test("Timer: Geraet ohne Lautstaerke -> nicht leiser, aber stoppen", () => { assert.strictEqual(L.timerSchritt({ ende: T + 2 * M }, T, { spielt: true, vol: null, kannLeiser: false }).aktion, "nichts"); assert.strictEqual(L.timerSchritt({ ende: T }, T, { spielt: true, kannLeiser: false }).aktion, "stopp"); });
+  test("Sprache: Geschichte finden", () => { const r = [{ id: "a", name: "Aladdin (Hörspiel zum Disney Film)" }, { id: "b", name: "Findet Nemo (Hörspiel zum Disney/Pixar Film)" }, { id: "c", name: "Die Eiskönigin - Völlig Unverfroren" }];
+    assert.strictEqual(L.findeGeschichte(r, "nemo").id, "b"); assert.strictEqual(L.findeGeschichte(r, "Eiskönigin").id, "c"); assert.strictEqual(L.findeGeschichte(r, "König der Löwen"), null); });
+}
+
 if (fehler) { console.log(fehler + " Fehler"); process.exit(1); } else console.log("alle Tests ok");

@@ -87,9 +87,10 @@ async function standAktualisieren() {
   const regal = await lies("regal", []);
   const alt = await lies("stand", null);
   const fort = await lies("fort", {});
-  if (r.status !== 200 || !r.json || !r.json.item) return { regal, stand: alt, fort, spieler: null };
+  if (r.status !== 200 || !r.json || !r.json.item) return { regal, stand: alt, fort, spieler: r.status === 200 && r.json && r.json.device ? { spielt: !!r.json.is_playing, vol: null, kannLeiser: false, geraetId: r.json.device.id || "" } : null };
   const s = r.json;
-  const spieler = { uri: s.item.uri, titel: s.item.name, pos: s.progress_ms || 0, dauer: s.item.duration_ms || 0, spielt: !!s.is_playing, geraet: (s.device || {}).name || "", geraetId: (s.device || {}).id || "" };
+  const d = s.device || {};
+  const spieler = { uri: s.item.uri, titel: s.item.name, pos: s.progress_ms || 0, dauer: s.item.duration_ms || 0, spielt: !!s.is_playing, geraet: d.name || "", geraetId: d.id || "", vol: typeof d.volume_percent === "number" ? d.volume_percent : null, kannLeiser: d.supports_volume !== false };
   const neu = L.standAus(regal, s.item.uri, s.progress_ms || 0, s.is_playing);
   if (!neu) return { regal, stand: alt, fort, spieler };
   const unveraendert = alt && alt.id === neu.id && alt.k === neu.k && Math.abs((alt.pos || 0) - neu.pos) < 1500 && alt.spielt === neu.spielt;
@@ -124,10 +125,36 @@ async function abspielen(opt) {
   if (!ok(r)) { await schlaf(1500); r = await sp("PUT", "/me/player/play" + pfad, body); }
   if (!ok(r)) return { ok: false, fehler: r.status === 403 ? "kein_premium" : "spotify_" + r.status };
   await sp("PUT", "/me/player/repeat" + pfad + "&state=off");
+  // Lautstaerke zuruecksetzen, falls der Timer sie beim letzten Mal heruntergedreht hat
+  const zurueck = await lies("vol_zurueck", null);
+  if (zurueck != null) { await sp("PUT", "/me/player/volume" + pfad + "&volume_percent=" + zurueck); await schreib("vol_zurueck", null); }
+  // Einschlaf-Timer starten
+  const ein = await lies("einstellung", {});
+  await schreib("schlaf", ein.timer > 0 ? { ende: Date.now() + ein.timer * 60000, vol0: null } : null);
   const neu = { id: plan.id, k: plan.k, pos: plan.position_ms, spielt: true, ts: Date.now(), fertig: false };
   await schreib("stand", neu);
   await schreib("fort", L.fortschrittNeu(fort, regal, null, neu));
   return { ok: true, id: plan.id, geraet: g.name };
 }
 
-module.exports = { redis, redisInfo, lies, schreib, neuerSchluessel, erlaubt, anmelden, zugang, sp, ok, bild, schlaf, standAktualisieren, geraetFinden, abspielen, CLIENT_ID };
+// Einschlaf-Timer: jede Minute vom Cron aufgerufen (leiser werden, am Ende anhalten)
+async function timerPruefen(spieler) {
+  const schlaf = await lies("schlaf", null);
+  const t = L.timerSchritt(schlaf, Date.now(), spieler);
+  const dev = spieler && spieler.geraetId ? "&device_id=" + encodeURIComponent(spieler.geraetId) : "";
+  if (t.aktion === "leiser") { await sp("PUT", "/me/player/volume?volume_percent=" + t.vol + dev); await schreib("schlaf", t.schlaf); }
+  else if (t.aktion === "merken") await schreib("schlaf", t.schlaf);
+  else if (t.aktion === "stopp" || t.aktion === "aufraeumen") {
+    if (t.aktion === "stopp") { await standAktualisieren(); await sp("PUT", "/me/player/pause" + (dev ? "?" + dev.slice(1) : "")); }
+    if (t.vol != null) {
+      await schlaf_(800);
+      const r = await sp("PUT", "/me/player/volume?volume_percent=" + t.vol + dev);
+      await schreib("vol_zurueck", ok(r) ? null : t.vol); // sonst beim naechsten Abspielen
+    }
+    await schreib("schlaf", null);
+  }
+  return t.aktion;
+}
+const schlaf_ = (ms) => new Promise((r) => setTimeout(r, ms));
+
+module.exports = { timerPruefen, redis, redisInfo, lies, schreib, neuerSchluessel, erlaubt, anmelden, zugang, sp, ok, bild, schlaf, standAktualisieren, geraetFinden, abspielen, CLIENT_ID };
