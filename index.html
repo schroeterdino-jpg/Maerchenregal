@@ -73,6 +73,26 @@ background:rgba(58,35,120,.92);backdrop-filter:blur(10px);border:1px solid rgba(
 .dazu{margin-left:auto;width:40px;height:40px;border-radius:50%;border:1.5px solid var(--gold);color:var(--gold);background:none;font-size:22px;flex:none;cursor:pointer}
 .dazu.ok{background:var(--gold);color:#24165a;font-size:16px}
 .dazu.laed{opacity:.5}
+/* Reinschauen */
+.inhalt{position:fixed;inset:0;z-index:15;display:none;overflow-y:auto;padding:calc(var(--sit) + 14px) 20px calc(var(--sib) + 30px);background:radial-gradient(circle at 50% 0%,#5b3aa8 0%,transparent 60%),linear-gradient(180deg,#24165a,#0e0828)}
+.inhalt.an{display:block}
+.ikopf{display:flex;gap:14px;align-items:center;margin:52px 0 16px}
+.ikopf img{width:96px;height:96px;border-radius:18px;object-fit:cover;flex:none;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.ikopf .t{font-family:"Cardo",serif;font-size:21px;line-height:1.2}
+.ikopf .u{font-size:13px;color:var(--lila);margin-top:4px}
+.iknoepfe{display:flex;gap:10px;margin-bottom:14px}
+.iknoepfe button{flex:1;padding:13px 8px;border-radius:14px;font:600 14px "DM Sans",sans-serif;cursor:pointer}
+.ialle{background:var(--gold);color:#24165a;border:0}
+.ialle.ok{opacity:.6}
+.ihoer{background:none;color:var(--gold);border:1.5px solid var(--gold)}
+.iteil{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+.iteil .nr{width:22px;text-align:center;color:var(--lila);font-size:13px;flex:none}
+.iteil img{width:48px;height:48px;border-radius:10px;object-fit:cover;flex:none}
+.iteil .n{font-size:15px;line-height:1.25}
+.iteil .p{font-size:12px;color:var(--lila);margin-top:2px}
+.iteil .hoer{width:36px;height:36px;border-radius:50%;border:0;background:rgba(255,255,255,.08);color:var(--text);font-size:16px;flex:none;margin-left:auto;cursor:pointer}
+.iteil .dazu{margin-left:6px;width:36px;height:36px;font-size:20px}
+.zeile[data-inhalt]{cursor:pointer}
 /* Spieler */
 .spieler{position:fixed;inset:0;z-index:10;display:none;overflow-y:auto;text-align:center;padding:calc(var(--sit) + 14px) 22px calc(var(--sib) + 30px);
 background:radial-gradient(circle at 50% 0%,#5b3aa8 0%,transparent 60%),linear-gradient(180deg,#24165a,#0e0828)}
@@ -199,6 +219,7 @@ background:radial-gradient(circle at 50% 0%,#5b3aa8 0%,transparent 60%),linear-g
 </div>
 
 <!-- Menue -->
+<div class="inhalt" id="inhalt"><button class="zu" id="izu" aria-label="Schließen">‹</button><div id="iinnen"></div></div>
 <div class="blatt" id="blatt"><div><h3 id="blatttitel"></h3><div id="blattknoepfe"></div></div></div>
 <div class="meldung" id="meldung"></div>
 

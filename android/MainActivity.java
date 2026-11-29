@@ -77,6 +77,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (web != null && web.canGoBack()) web.goBack(); else super.onBackPressed();
+        if (web == null) { super.onBackPressed(); return; }
+        // erst offene Fenster in der Seite schliessen (Spieler, Reinschauen, Menue), sonst App verlassen
+        web.evaluateJavascript("(function(){try{return !!(window.mrZurueck&&window.mrZurueck())}catch(e){return false}})()", r -> {
+            if (!"true".equals(r)) { if (web.canGoBack()) web.goBack(); else finish(); }
+        });
     }
 }
