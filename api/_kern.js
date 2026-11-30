@@ -92,7 +92,7 @@ async function standAktualisieren() {
   const d = s.device || {};
   const spieler = { uri: s.item.uri, titel: s.item.name, pos: s.progress_ms || 0, dauer: s.item.duration_ms || 0, spielt: !!s.is_playing, geraet: d.name || "", geraetId: d.id || "", vol: typeof d.volume_percent === "number" ? d.volume_percent : null, kannLeiser: d.supports_volume !== false };
   const neu = L.standAus(regal, s.item.uri, s.progress_ms || 0, s.is_playing);
-  if (!neu) return { regal, stand: alt, fort, spieler };
+  if (!neu || !L.standUebernehmen(alt, neu)) return { regal, stand: alt, fort, spieler };
   const unveraendert = alt && alt.id === neu.id && alt.k === neu.k && Math.abs((alt.pos || 0) - neu.pos) < 1500 && alt.spielt === neu.spielt;
   const f2 = L.fortschrittNeu(fort, regal, alt, neu);
   if (!unveraendert) { await schreib("stand", neu); await schreib("fort", f2); }
@@ -132,9 +132,25 @@ async function abspielen(opt) {
   const ein = await lies("einstellung", {});
   await schreib("schlaf", ein.timer > 0 ? { ende: Date.now() + ein.timer * 60000, vol0: null } : null);
   const neu = { id: plan.id, k: plan.k, pos: plan.position_ms, spielt: true, ts: Date.now(), fertig: false };
+  await schreib("liste", plan.uris);
   await schreib("stand", neu);
   await schreib("fort", L.fortschrittNeu(fort, regal, null, neu));
   return { ok: true, id: plan.id, geraet: g.name };
+}
+
+// Spotify spielt hoechstens 100 Titel am Stueck, danach springt es pausiert auf den Anfang zurueck.
+// Darum: kurz bevor die Liste zu Ende ist, ab der aktuellen Stelle eine neue Liste schicken (jede Minute vom Cron).
+async function nachfuellen(spieler, s) {
+  if (!spieler || !spieler.spielt || !spieler.uri || !spieler.geraetId) return "nein";
+  const liste = await lies("liste", []);
+  if (!L.nachfuellenNoetig(liste, spieler.uri)) return "nein";
+  const stand = Object.assign({}, s.stand, { pos: spieler.pos + 1500 + 3000 }); // +3 s, weil der Plan 3 s zurueckspringt
+  const plan = L.abspielPlan(s.regal, Object.assign({}, s.fort, { [stand.id]: { k: stand.k, pos: stand.pos, fertig: false } }), stand, {});
+  const rest = liste.length - liste.indexOf(spieler.uri);
+  if (!plan || plan.uris.length <= rest) return "ende"; // nichts mehr dahinter
+  const r = await sp("PUT", "/me/player/play?device_id=" + encodeURIComponent(spieler.geraetId), { uris: plan.uris, offset: { position: 0 }, position_ms: plan.position_ms });
+  if (ok(r)) await schreib("liste", plan.uris);
+  return ok(r) ? "nachgefuellt" : "fehler " + r.status;
 }
 
 // Einschlaf-Timer: jede Minute vom Cron aufgerufen (leiser werden, am Ende anhalten)
@@ -157,4 +173,4 @@ async function timerPruefen(spieler) {
 }
 const schlaf_ = (ms) => new Promise((r) => setTimeout(r, ms));
 
-module.exports = { timerPruefen, redis, redisInfo, lies, schreib, neuerSchluessel, erlaubt, anmelden, zugang, sp, ok, bild, schlaf, standAktualisieren, geraetFinden, abspielen, CLIENT_ID };
+module.exports = { nachfuellen, timerPruefen, redis, redisInfo, lies, schreib, neuerSchluessel, erlaubt, anmelden, zugang, sp, ok, bild, schlaf, standAktualisieren, geraetFinden, abspielen, CLIENT_ID };
