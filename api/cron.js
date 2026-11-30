@@ -11,8 +11,9 @@ module.exports = async (req, res) => {
     const t = await K.lies("token", null);
     if (!t || !t.refresh) { res.statusCode = 200; return res.end("nicht verbunden"); }
     const s = await K.standAktualisieren();
+    const nf = await K.nachfuellen(s.spieler, s).catch((e) => "nachfuellfehler " + e.message);
     const tm = await K.timerPruefen(s.spieler).catch((e) => "timerfehler " + e.message);
     res.statusCode = 200;
-    res.end("timer " + tm + " · " + s.stand ? "stand " + s.stand.id + " k" + s.stand.k + " " + Math.round(s.stand.pos / 1000) + "s" : "nichts");
+    res.end("liste " + nf + " · timer " + tm + " · " + s.stand ? "stand " + s.stand.id + " k" + s.stand.k + " " + Math.round(s.stand.pos / 1000) + "s" : "nichts");
   } catch (e) { res.statusCode = 500; res.end(String((e && e.message) || e).slice(0, 200)); }
 };

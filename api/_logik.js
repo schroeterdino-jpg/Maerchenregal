@@ -58,6 +58,27 @@ function fortschrittNeu(fort, regal, alt, neu) {
 // Was soll gespielt werden? startId = bestimmte Geschichte (sonst da weiter, wo zuletzt gehoert wurde).
 // vonVorne = Geschichte am Anfang starten. kapitel = bestimmtes Kapitel der Geschichte.
 // Rueckgabe { uris, position_ms, id, k } oder null, wenn das Regal leer ist.
+// Naechste noch nicht fertige Geschichte nach gi (sonst von vorne im Regal), -1 wenn alles gehoert ist
+function naechsteOffene(regal, fort, gi) {
+  for (let n = 1; n < regal.length; n++) { const j = (gi + n) % regal.length; if (!(fort[regal[j].id] && fort[regal[j].id].fertig)) return j; }
+  return -1;
+}
+
+// Darf ein Spotify-Zustand den gespeicherten Stand ueberschreiben?
+// Wenn Spotify am Ende der Liste (oder nach einem Stopp) pausiert auf den ersten Titel zurueckspringt,
+// ist das kein echter Hoerstand: pausierte Spruenge an eine ganz andere Stelle werden ignoriert.
+function standUebernehmen(alt, neu) {
+  if (!neu) return false;
+  if (neu.spielt || !alt || !alt.id) return true;
+  return neu.id === alt.id && Math.abs((neu.k || 0) - (alt.k || 0)) <= 1;
+}
+
+// Laeuft gerade einer der letzten Titel der an Spotify geschickten Liste? Dann rechtzeitig nachfuellen.
+function nachfuellenNoetig(liste, uri) {
+  const i = (liste || []).indexOf(uri);
+  return i >= 0 && i >= liste.length - 2;
+}
+
 function abspielPlan(regal, fort, stand, opt) {
   opt = opt || {};
   if (!regal || !regal.length) return null;
@@ -66,19 +87,20 @@ function abspielPlan(regal, fort, stand, opt) {
   if (opt.startId) gi = regal.findIndex((g) => g.id === opt.startId);
   if (gi < 0 && stand && stand.id) gi = regal.findIndex((g) => g.id === stand.id);
   if (gi < 0) { gi = regal.findIndex((g) => !(fort[g.id] && fort[g.id].fertig)); if (gi < 0) gi = 0; }
-  const g = regal[gi], f = fort[g.id];
+  const g = regal[gi], f = fort[g.id], gezielt = !!opt.startId && !opt.auto;
   if (opt.kapitel != null) { k = Math.max(0, Math.min(g.tracks.length - 1, opt.kapitel | 0)); pos = 0; }
   else if (opt.vonVorne) { k = 0; pos = 0; }
   else if (f && f.fertig) {
-    // fertig gehoert: beim Weiterhoeren die naechste Geschichte, bei gezielter Auswahl von vorne
-    if (!opt.startId && gi + 1 < regal.length) return abspielPlan(regal, fort, { id: regal[gi + 1].id }, { startId: regal[gi + 1].id, vonVorne: true });
+    // fertig gehoert: beim Weiterhoeren die naechste noch nicht fertige Geschichte (dort, wo sie war), bei gezielter Auswahl von vorne
+    const j = gezielt ? -1 : naechsteOffene(regal, fort, gi);
+    if (j >= 0) return abspielPlan(regal, fort, null, { startId: regal[j].id, auto: true });
     k = 0; pos = 0;
   } else if (f) {
     k = Math.min(f.k || 0, g.tracks.length - 1); pos = f.pos || 0;
     const t = g.tracks[k];
     if (t && pos >= (t.ms || 0) - ENDE_PUFFER) { // Kapitel war fast zu Ende: naechstes Kapitel
       if (k + 1 < g.tracks.length) { k += 1; pos = 0; }
-      else if (gi + 1 < regal.length && !opt.startId) return abspielPlan(regal, fort, null, { startId: regal[gi + 1].id, vonVorne: true });
+      else if (!gezielt && naechsteOffene(regal, fort, gi) >= 0) return abspielPlan(regal, fort, null, { startId: regal[naechsteOffene(regal, fort, gi)].id, auto: true });
       else { k = 0; pos = 0; }
     }
   }
@@ -138,4 +160,4 @@ function findeGeschichte(regal, text) {
   return bestWert >= 0.5 ? best : null;
 }
 
-module.exports = { findeGeschichte, timerSchritt, LEISER_AB, karte, prozent, rest, standAus, fortschrittNeu, abspielPlan, nachAlbenTeilen, MAX_URIS, ENDE_PUFFER };
+module.exports = { standUebernehmen, nachfuellenNoetig, naechsteOffene, findeGeschichte, timerSchritt, LEISER_AB, karte, prozent, rest, standAus, fortschrittNeu, abspielPlan, nachAlbenTeilen, MAX_URIS, ENDE_PUFFER };

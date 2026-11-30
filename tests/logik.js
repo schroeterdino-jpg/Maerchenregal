@@ -96,4 +96,22 @@ test("hoechstens 100 Kapitel auf einmal", () => {
     assert.strictEqual(L.findeGeschichte(r, "nemo").id, "b"); assert.strictEqual(L.findeGeschichte(r, "Eiskönigin").id, "c"); assert.strictEqual(L.findeGeschichte(r, "König der Löwen"), null); });
 }
 
+// ---------- Nacht vom 29.11.: Liste lief nach 100 Titeln aus, Spotify sprang pausiert auf Titel 1 ----------
+test("pausierter Sprung zurueck auf den Anfang wird ignoriert", () => {
+  const alt = { id: "robinhood", k: 3, pos: 120000, spielt: true };
+  assert.strictEqual(L.standUebernehmen(alt, L.standAus(regal, "spotify:track:cinderella0", 0, false, 1)), false);
+  assert.strictEqual(L.standUebernehmen(alt, L.standAus(regal, "spotify:track:robinhood3", 130000, false, 1)), true, "normale Pause bleibt");
+  assert.strictEqual(L.standUebernehmen(alt, L.standAus(regal, "spotify:track:cinderella0", 0, true, 1)), true, "wenn es wirklich spielt, gilt es");
+});
+test("fertige Geschichte: weiter mit der naechsten OFFENEN, dort wo sie war", () => {
+  const r = [g("a", 2), g("b", 2), g("c", 3), g("d", 2)];
+  const fort = { a: { fertig: true }, b: { fertig: true }, c: { k: 1, pos: 60000 } };
+  const p = L.abspielPlan(r, fort, { id: "a", k: 0, pos: 0 });
+  assert.strictEqual(p.id, "c"); assert.strictEqual(p.k, 1); assert.strictEqual(p.position_ms, 57000);
+});
+test("Liste rechtzeitig nachfuellen", () => {
+  const l = ["t1", "t2", "t3", "t4"];
+  assert.strictEqual(L.nachfuellenNoetig(l, "t2"), false); assert.strictEqual(L.nachfuellenNoetig(l, "t3"), true); assert.strictEqual(L.nachfuellenNoetig(l, "t4"), true); assert.strictEqual(L.nachfuellenNoetig(l, "x"), false);
+});
+
 if (fehler) { console.log(fehler + " Fehler"); process.exit(1); } else console.log("alle Tests ok");
