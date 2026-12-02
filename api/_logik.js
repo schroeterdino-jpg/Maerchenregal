@@ -50,6 +50,11 @@ function fortschrittNeu(fort, regal, alt, neu) {
   f[neu.id] = { k: neu.k, pos: neu.pos, fertig: !!neu.fertig, ts: neu.ts };
   if (alt && alt.id && alt.id !== neu.id) {
     const ia = regal.findIndex((g) => g.id === alt.id), ib = regal.findIndex((g) => g.id === neu.id);
+    if (ia === regal.length - 1 && ib === 0 && regal.length > 1) { // Runde zu Ende: alles wieder offen, die erste laeuft
+      for (const g of regal) delete f[g.id];
+      f[neu.id] = { k: neu.k, pos: neu.pos, fertig: !!neu.fertig, ts: neu.ts };
+      return f;
+    }
     if (ia >= 0 && ib > ia) for (let i = ia; i < ib; i++) f[regal[i].id] = { k: Math.max(0, regal[i].tracks.length - 1), pos: 0, fertig: true, ts: neu.ts };
   }
   return f;
@@ -94,6 +99,7 @@ function abspielPlan(regal, fort, stand, opt) {
     // fertig gehoert: beim Weiterhoeren die naechste noch nicht fertige Geschichte (dort, wo sie war), bei gezielter Auswahl von vorne
     const j = gezielt ? -1 : naechsteOffene(regal, fort, gi);
     if (j >= 0) return abspielPlan(regal, fort, null, { startId: regal[j].id, auto: true });
+    if (!gezielt && regal.length > 1) { const p = abspielPlan(regal, {}, null, { startId: regal[0].id, vonVorne: true }); p.neueRunde = true; return p; } // alles gehoert: wieder bei Geschichte 1
     k = 0; pos = 0;
   } else if (f) {
     k = Math.min(f.k || 0, g.tracks.length - 1); pos = f.pos || 0;
@@ -101,12 +107,14 @@ function abspielPlan(regal, fort, stand, opt) {
     if (t && pos >= (t.ms || 0) - ENDE_PUFFER) { // Kapitel war fast zu Ende: naechstes Kapitel
       if (k + 1 < g.tracks.length) { k += 1; pos = 0; }
       else if (!gezielt && naechsteOffene(regal, fort, gi) >= 0) return abspielPlan(regal, fort, null, { startId: regal[naechsteOffene(regal, fort, gi)].id, auto: true });
+      else if (!gezielt && regal.length > 1) { const p = abspielPlan(regal, {}, null, { startId: regal[0].id, vonVorne: true }); p.neueRunde = true; return p; }
       else { k = 0; pos = 0; }
     }
   }
   const uris = [];
-  for (let i = gi; i < regal.length && uris.length < MAX_URIS; i++) {
-    const ts = regal[i].tracks.slice(i === gi ? k : 0);
+  for (let n = 0; n < regal.length && uris.length < MAX_URIS; n++) { // im Kreis: nach der letzten Geschichte kommt wieder die erste
+    const i = (gi + n) % regal.length;
+    const ts = regal[i].tracks.slice(n === 0 ? k : 0);
     for (const t of ts) { if (uris.length >= MAX_URIS) break; uris.push(t.uri); }
   }
   return { uris, position_ms: Math.max(0, pos - (pos > ZURUECK ? ZURUECK : 0)), id: g.id, k };

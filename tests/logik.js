@@ -114,4 +114,23 @@ test("Liste rechtzeitig nachfuellen", () => {
   assert.strictEqual(L.nachfuellenNoetig(l, "t2"), false); assert.strictEqual(L.nachfuellenNoetig(l, "t3"), true); assert.strictEqual(L.nachfuellenNoetig(l, "t4"), true); assert.strictEqual(L.nachfuellenNoetig(l, "x"), false);
 });
 
+// ---------- Runde: nach der letzten Geschichte wieder die erste ----------
+test("alles gehoert: neue Runde bei Geschichte 1", () => {
+  const r = [g("a", 2), g("b", 2), g("c", 2)];
+  const fort = { a: { fertig: true }, b: { fertig: true }, c: { fertig: true, k: 1 } };
+  const p = L.abspielPlan(r, fort, { id: "c", k: 1, pos: 0 });
+  assert.strictEqual(p.id, "a"); assert.strictEqual(p.k, 0); assert.strictEqual(p.position_ms, 0); assert.ok(p.neueRunde);
+});
+test("Liste laeuft im Kreis weiter", () => {
+  const r = [g("a", 2), g("b", 2), g("c", 2)];
+  const p = L.abspielPlan(r, {}, null, { startId: "c" });
+  assert.deepStrictEqual(p.uris.map((u) => u.slice(-2)), ["c0", "c1", "a0", "a1", "b0", "b1"]);
+});
+test("Wechsel von der letzten zur ersten Geschichte setzt alles zurueck", () => {
+  const r = [g("a", 2), g("b", 2), g("c", 2)];
+  const fort = { a: { fertig: true }, b: { fertig: true } };
+  const f = L.fortschrittNeu(fort, r, { id: "c", k: 1 }, { id: "a", k: 0, pos: 5000, ts: 1 });
+  assert.ok(!f.b && !(f.a && f.a.fertig) && !f.c);
+});
+
 if (fehler) { console.log(fehler + " Fehler"); process.exit(1); } else console.log("alle Tests ok");
