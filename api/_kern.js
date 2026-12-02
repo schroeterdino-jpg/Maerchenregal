@@ -133,6 +133,7 @@ async function abspielen(opt) {
   await schreib("schlaf", ein.timer > 0 ? { ende: Date.now() + ein.timer * 60000, vol0: null } : null);
   const neu = { id: plan.id, k: plan.k, pos: plan.position_ms, spielt: true, ts: Date.now(), fertig: false };
   await schreib("liste", plan.uris);
+  if (plan.neueRunde) await schreib("fort", {}); // neue Runde: alles wieder offen
   await schreib("stand", neu);
   await schreib("fort", L.fortschrittNeu(fort, regal, null, neu));
   return { ok: true, id: plan.id, geraet: g.name };
