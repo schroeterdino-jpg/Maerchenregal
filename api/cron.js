@@ -1,11 +1,12 @@
 "use strict";
-// Laeuft jede Minute (Vercel): merkt sich die Stelle, auch wenn die App zu ist
+// Laeuft jede Minute (von aussen per cron-job.org, Vercel selbst nur taeglich wegen Hobby-Plan): merkt sich die Stelle, auch wenn die App zu ist
 // oder der Alexa-Timer die Geschichte nachts angehalten hat.
 const K = require("./_kern");
 
 module.exports = async (req, res) => {
   const geheim = process.env.CRON_SECRET;
-  if (geheim && req.headers.authorization !== "Bearer " + geheim) { res.statusCode = 401; return res.end("nein"); }
+  const key = new URL(req.url, "http://x").searchParams.get("key");
+  if (geheim && req.headers.authorization !== "Bearer " + geheim && key !== geheim) { res.statusCode = 401; return res.end("nein"); }
   try {
     if (!K.redisInfo()) { res.statusCode = 500; return res.end("speicher_fehlt"); }
     const t = await K.lies("token", null);

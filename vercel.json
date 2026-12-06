@@ -1,5 +1,5 @@
 {
   "functions": { "api/*.js": { "maxDuration": 30 } },
-  "crons": [{ "path": "/api/cron", "schedule": "* * * * *" }],
+  "crons": [{ "path": "/api/cron", "schedule": "0 4 * * *" }],
   "ignoreCommand": "[ \"$VERCEL_GIT_COMMIT_REF\" != \"main\" ]"
 }
